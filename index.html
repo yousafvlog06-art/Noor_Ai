@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.json"><link rel="icon" href="logo.svg"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0f6e78"><style>body{margin:0}</style></head><body>
+<script>
+async function ask(input){
+ const messages=typeof input=="string"?[{role:"user",content:input}]:input;
+ const res=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({messages})});
+ const data=await res.json();
+ if(!res.ok)throw {code:res.status==429?"rate_limited":"error",message:data.error};
+ return data;
+}
+window.claude={use:async()=>ask};
+</script>
+<title>Noor AI</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
+<style>
+/* column chat: header, log, composer */
+:root{--bg:#f4f7f8;--card:#fff;--fg:#14232b;--mute:#5d7079;--accent:#0f6e78;--on:#fff;--line:#d5e0e4}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d171c;--card:#162329;--fg:#e8f0f2;--mute:#93a8b0;--accent:#4cc3cd;--on:#06232a;--line:#27393f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d171c;--card:#162329;--fg:#e8f0f2;--mute:#93a8b0;--accent:#4cc3cd;--on:#06232a;--line:#27393f;color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 Inter,system-ui,sans-serif;display:flex;justify-content:center}
+main{display:flex;flex-direction:column;width:100%;max-width:720px;height:100%;box-sizing:border-box;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:8px}
+header{display:flex;justify-content:space-between;align-items:center}h1{margin:0;font-size:26px;color:var(--accent)}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-block:8px;min-height:0}
+.m{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 14px;max-width:90%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.u{align-self:flex-end;background:var(--accent);color:var(--on)}
+.m img{display:block;width:100%;background:#fff;border-radius:8px;margin-block:8px}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:10px;padding:6px 14px;cursor:pointer}
+button[aria-pressed="true"],#send{background:var(--accent);color:var(--on)}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap}form{display:flex;gap:8px;margin-top:8px}
+textarea{flex:1;min-width:0;font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;resize:none}
+</style>
+<main lang="en">
+<header><h1><img src="logo.svg" alt="" width="32" height="32" style="vertical-align:middle;margin-right:8px">Noor AI</h1><button id="new" type="button">New chat</button></header>
+<div id="log" aria-live="polite"></div>
+<div class="row"><button id="chat" type="button" aria-pressed="true">Chat</button><button id="draw" type="button" aria-pressed="false">Create image</button></div>
+<form id="f"><textarea id="q" rows="2" dir="auto" placeholder="Type here…"></textarea><button id="send">Send</button></form>
+</main>
+<script>
+const $=id=>document.getElementById(id);let mode="chat",hist=[],sample=null,gen=0;
+function add(t,c){const d=document.createElement("div");d.className="m "+(c||"");d.dir="auto";d.textContent=t;$("log").append(d);$("log").scrollTop=1e9;return d}
+function hello(){add("Hello! I'm Noor. Ask me anything, or tap Create image and tell me what to draw.")}
+hello();
+for(const m of ["chat","draw"])$(m).onclick=()=>{mode=m;$("chat").setAttribute("aria-pressed",m=="chat");$("draw").setAttribute("aria-pressed",m=="draw")};
+$("new").onclick=()=>{gen++;hist=[];$("log").textContent="";hello()};
+const ready=(window.claude?claude.use("sample"):Promise.resolve(null)).then(s=>sample=s);
+$("q").onkeydown=e=>{if(e.key=="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("f").requestSubmit()}};
+$("f").onsubmit=async e=>{e.preventDefault();const t=$("q").value.trim();if(!t||$("send").disabled)return;
+$("send").disabled=true;$("q").value="";add(t,"u");const out=add("Thinking…"),g=gen,m=mode;
+try{await ready;if(!sample){out.textContent="AI is not available.";return}
+if(m=="draw"){const r=await sample("Draw an original illustration as a single self-contained SVG (viewBox 0 0 400 400, no scripts, no external links). Do not copy brands or known characters. Reply with only the SVG. Request: "+t,{cache:false});
+const s=r.text.match(/<svg[\s\S]*<\/svg>/i);
+if(!s){out.textContent=r.text;return}
+let x=s[0];if(!x.includes("xmlns="))x=x.replace("<svg",'<svg xmlns="http://www.w3.org/2000/svg"');
+const i=new Image();i.alt=t;i.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(x);out.textContent="";out.style.width="90%";out.append(i)}
+else{const msgs=[...hist,{role:"user",content:t}];
+const first={role:"user",content:"You are Noor AI, a helpful assistant. Reply in English unless the user asks for another language, clearly, in plain text.\n\n"+msgs[0].content};
+const r=await sample([first,...msgs.slice(1)],{cache:false,onText:({text})=>{out.textContent=text}});
+out.textContent=r.text;if(g==gen)hist=[...msgs,{role:"assistant",content:r.text}].slice(-12)}}
+catch(err){out.textContent=err.code=="rate_limited"?"Limit reached. Please try again later.":err.code=="not_granted"?"Permission to use AI was not granted.":(err.message||"Could not get an answer. Please try again.")}
+finally{$("send").disabled=false;$("log").scrollTop=1e9}};
+</script>
+</body></html>
